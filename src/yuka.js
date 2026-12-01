@@ -67,6 +67,7 @@ export { NavMesh } from './navigation/navmesh/NavMesh.js';
 export { NavMeshLoader } from './navigation/navmesh/NavMeshLoader.js';
 export { Cell } from './partitioning/Cell.js';
 export { CellSpacePartitioning } from './partitioning/CellSpacePartitioning.js';
+export { SpatialHashGrid } from './partitioning/SpatialHashGrid.js';
 export { MemoryRecord } from './perception/memory/MemoryRecord.js';
 export { MemorySystem } from './perception/memory/MemorySystem.js';
 export { Vision } from './perception/vision/Vision.js';

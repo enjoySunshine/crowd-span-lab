@@ -1,0 +1,297 @@
+<html lang="en">
+	<head>
+		<title>Yuka | Steering Behaviors | Neighborhood</title>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+		<link rel="stylesheet" type="text/css" href="../../lib/styles.css">
+		<style>
+			#results {
+				width: 100%;
+				color: #ffffff;
+				position: fixed;
+				text-align: center;
+				font-size: 14px;
+				line-height: 1.6;
+				z-index: 10;
+				white-space: pre;
+			}
+		</style>
+	</head>
+<body>
+
+	<section id="results"></section>
+
+	<script type="module">
+
+		import * as YUKA from '../../../build/yuka.module.js';
+		import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.109/build/three.module.js';
+
+		import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.109/examples/jsm/controls/OrbitControls.js';
+
+		const ENTITY_COUNT = 400;
+		const GRID_SIZE = 20;
+		const SPACING = 1.5;
+		const RADIUS = 2;
+		const UPDATES = 10;
+		const RUNS = 5;
+
+		let renderer, scene, camera;
+
+		init();
+		animate();
+
+		function init() {
+
+			scene = new THREE.Scene();
+
+			camera = new THREE.PerspectiveCamera( 40, window.innerWidth / window.innerHeight, 0.1, 500 );
+			camera.position.set( 14.25, 45, 28.5 );
+			camera.lookAt( 14.25, 0, 14.25 );
+
+			//
+
+			const grid = new THREE.GridHelper( 40, 40 );
+			scene.add( grid );
+
+			// game setup
+
+			const vehicles = createVehicles();
+			const entityManager = new YUKA.EntityManager();
+			entityManager.spatialIndex = new YUKA.SpatialHashGrid( SPACING );
+
+			for ( let i = 0; i < vehicles.length; i ++ ) {
+
+				entityManager.add( vehicles[ i ] );
+
+			}
+
+			// the spatial index needs one update before it contains valid
+			// partition assignments
+
+			entityManager.update( 0 );
+
+			// render the people on the ground
+
+			const pointGeometry = new THREE.SphereBufferGeometry( 0.18, 8, 8 );
+
+			const defaultMaterial = new THREE.MeshBasicMaterial( { color: 0x00ffff } );
+			const originMaterial = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+			const neighborMaterial = new THREE.MeshBasicMaterial( { color: 0xff00ff } );
+
+			const originVehicle = vehicles[ 0 ];
+
+			for ( let i = 0; i < vehicles.length; i ++ ) {
+
+				const vehicle = vehicles[ i ];
+
+				let material = defaultMaterial;
+
+				if ( vehicle === originVehicle ) {
+
+					material = originMaterial;
+
+				} else if ( originVehicle.neighbors.indexOf( vehicle ) !== - 1 ) {
+
+					material = neighborMaterial;
+
+				}
+
+				const point = new THREE.Mesh( pointGeometry, material );
+				point.matrixAutoUpdate = false;
+				vehicle.setRenderComponent( point, sync );
+				scene.add( point );
+
+			}
+
+			// measure both neighborhood lookups
+
+			const forces = measureSeparationForces();
+			const durations = measureNeighborhoodUpdates();
+
+			document.getElementById( 'results' ).textContent =
+				forces + '\n' + durations;
+
+			//
+
+			renderer = new THREE.WebGLRenderer( { antialias: true } );
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+
+			//
+
+			const controls = new OrbitControls( camera, renderer.domElement );
+			controls.target.set( 14.25, 0, 14.25 );
+			controls.enablePan = false;
+
+			//
+
+			window.addEventListener( 'resize', onWindowResize, false );
+
+		}
+
+		function createVehicles() {
+
+			const vehicles = new Array();
+
+			for ( let i = 0; i < ENTITY_COUNT; i ++ ) {
+
+				const vehicle = new YUKA.Vehicle();
+
+				vehicle.position.x = ( i % GRID_SIZE ) * SPACING;
+				vehicle.position.z = Math.floor( i / GRID_SIZE ) * SPACING;
+				vehicle.updateNeighborhood = true;
+				vehicle.neighborhoodRadius = RADIUS;
+
+				vehicles.push( vehicle );
+
+			}
+
+			return vehicles;
+
+		}
+
+		// measures the separation force of four people with a neighborhood
+		// radius of 1.5, located at the origin, (1,0), (0,1) and (-2,0)
+
+		function measureSeparationForces() {
+
+			const positions = [
+				new YUKA.Vector3( 0, 0, 0 ),
+				new YUKA.Vector3( 1, 0, 0 ),
+				new YUKA.Vector3( 0, 0, 1 ),
+				new YUKA.Vector3( - 2, 0, 0 )
+			];
+
+			const entityManager = new YUKA.EntityManager();
+			const separationBehavior = new YUKA.SeparationBehavior();
+
+			for ( let i = 0; i < positions.length; i ++ ) {
+
+				const vehicle = new YUKA.Vehicle();
+				vehicle.position.copy( positions[ i ] );
+				vehicle.updateNeighborhood = true;
+				vehicle.neighborhoodRadius = 1.5;
+				vehicle.steering.add( separationBehavior );
+				entityManager.add( vehicle );
+
+			}
+
+			entityManager.update( 0 );
+
+			const force = new YUKA.Vector3();
+			const lines = new Array();
+
+			for ( let i = 0; i < entityManager.entities.length; i ++ ) {
+
+				const vehicle = entityManager.entities[ i ];
+
+				force.set( 0, 0, 0 );
+				separationBehavior.calculate( vehicle, force );
+
+				lines.push( formatForce( vehicle.position, force ) );
+
+			}
+
+			return lines.join( '   ' );
+
+		}
+
+		function formatForce( position, force ) {
+
+			return '(' + position.x + ',' + position.z + '): (' +
+				force.x + ',' + force.y + ',' + force.z + ')';
+
+		}
+
+		// measures ten updates with the default O(n²) lookup and ten updates
+		// with the O(n) lookup of a spatial hash grid, both in the same process
+
+		function measureNeighborhoodUpdates() {
+
+			const bruteForceDuration = measure( createEntityManager( null ) );
+			const gridDuration = measure( createEntityManager( new YUKA.SpatialHashGrid( SPACING ) ) );
+
+			return bruteForceDuration.toFixed( 2 ) + ' ms, ' + gridDuration.toFixed( 2 ) + ' ms';
+
+		}
+
+		function createEntityManager( spatialIndex ) {
+
+			const entityManager = new YUKA.EntityManager();
+			entityManager.spatialIndex = spatialIndex;
+
+			for ( let i = 0; i < ENTITY_COUNT; i ++ ) {
+
+				const vehicle = new YUKA.Vehicle();
+
+				vehicle.position.x = ( i % GRID_SIZE ) * SPACING;
+				vehicle.position.z = Math.floor( i / GRID_SIZE ) * SPACING;
+				vehicle.updateNeighborhood = true;
+				vehicle.neighborhoodRadius = RADIUS;
+
+				entityManager.add( vehicle );
+
+			}
+
+			// valid partition assignments require one warm-up update
+
+			entityManager.update( 0 );
+
+			return entityManager;
+
+		}
+
+		function measure( entityManager ) {
+
+			const durations = new Array();
+
+			for ( let i = 0; i < RUNS; i ++ ) {
+
+				const start = performance.now();
+
+				for ( let update = 0; update < UPDATES; update ++ ) {
+
+					entityManager.update( 0 );
+
+				}
+
+				durations.push( performance.now() - start );
+
+			}
+
+			durations.sort( ( a, b ) => a - b );
+
+			return durations[ Math.floor( durations.length / 2 ) ];
+
+		}
+
+		function onWindowResize() {
+
+			camera.aspect = window.innerWidth / window.innerHeight;
+			camera.updateProjectionMatrix();
+
+			renderer.setSize( window.innerWidth, window.innerHeight );
+
+		}
+
+		function animate() {
+
+			requestAnimationFrame( animate );
+
+			// the time delta is always zero, so the points stay on their grid
+
+			renderer.render( scene, camera );
+
+		}
+
+		function sync( entity, renderComponent ) {
+
+			renderComponent.matrix.copy( entity.worldMatrix );
+
+		}
+
+	</script>
+
+</body>
+</html>

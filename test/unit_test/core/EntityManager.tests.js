@@ -180,6 +180,78 @@ describe( 'EntityManager', function () {
 
 		} );
 
+		it( 'should compute correct neighborhoods on the first update when a spatial index is used', function () {
+
+			const count = 25;
+			const gridSize = 5;
+			const spacing = 1.5;
+			const radius = 2;
+
+			const bruteForceManager = new EntityManager();
+			const gridManager = new EntityManager();
+			gridManager.spatialIndex = new YUKA.SpatialHashGrid( spacing );
+
+			for ( let i = 0; i < count; i ++ ) {
+
+				const entity1 = new GameEntity();
+				const entity2 = new GameEntity();
+
+				entity1.position.set( ( i % gridSize ) * spacing, 0, Math.floor( i / gridSize ) * spacing );
+				entity2.position.copy( entity1.position );
+
+				entity1.updateNeighborhood = true;
+				entity2.updateNeighborhood = true;
+				entity1.neighborhoodRadius = radius;
+				entity2.neighborhoodRadius = radius;
+
+				bruteForceManager.add( entity1 );
+				gridManager.add( entity2 );
+
+			}
+
+			// a single update must already produce the complete neighborhoods
+
+			bruteForceManager.update( 0 );
+			gridManager.update( 0 );
+
+			for ( let i = 0; i < count; i ++ ) {
+
+				const bruteForceNeighbors = bruteForceManager.entities[ i ].neighbors
+					.map( ( neighbor ) => bruteForceManager.entities.indexOf( neighbor ) )
+					.sort( ( a, b ) => a - b );
+
+				const gridNeighbors = gridManager.entities[ i ].neighbors
+					.map( ( neighbor ) => gridManager.entities.indexOf( neighbor ) )
+					.sort( ( a, b ) => a - b );
+
+				expect( gridNeighbors ).to.deep.equal( bruteForceNeighbors );
+
+			}
+
+			// an inner entity has four neighbors and the corner entity has two
+
+			expect( gridManager.entities[ 12 ].neighbors ).to.have.lengthOf( 4 );
+			expect( gridManager.entities[ 0 ].neighbors ).to.have.lengthOf( 2 );
+
+		} );
+
+		it( 'should not duplicate entities in the cell with partition key zero', function () {
+
+			const manager = new EntityManager();
+			manager.spatialIndex = new YUKA.SpatialHashGrid( 1 );
+
+			const entity = new GameEntity();
+			entity.position.set( 0, 0, 0 );
+			manager.add( entity );
+
+			manager.update( 0 );
+			manager.update( 0 );
+			manager.update( 0 );
+
+			expect( manager.spatialIndex.cells.get( 0 ) ).to.have.lengthOf( 1 );
+
+		} );
+
 	} );
 
 	describe( '#updateNeighborhood()', function () {

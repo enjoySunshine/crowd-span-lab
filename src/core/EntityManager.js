@@ -125,6 +125,19 @@ class EntityManager {
 		const entities = this.entities;
 		const triggers = this._triggers;
 
+		// make sure every entity has an up-to-date partition assignment before
+		// the neighborhood queries are performed
+
+		if ( this.spatialIndex !== null ) {
+
+			for ( let i = ( entities.length - 1 ); i >= 0; i -- ) {
+
+				this.updateSpatialIndex( entities[ i ] );
+
+			}
+
+		}
+
 		// update entities
 
 		for ( let i = ( entities.length - 1 ); i >= 0; i -- ) {
@@ -207,9 +220,7 @@ class EntityManager {
 
 			if ( this.spatialIndex !== null ) {
 
-				let currentIndex = this._indexMap.get( entity ) || - 1;
-				currentIndex = this.spatialIndex.updateEntity( entity, currentIndex );
-				this._indexMap.set( entity, currentIndex );
+				this.updateSpatialIndex( entity );
 
 			}
 
@@ -225,6 +236,26 @@ class EntityManager {
 			}
 
 		}
+
+		return this;
+
+	}
+
+	/**
+	* Updates the partition assignment of a single game entity within the
+	* configured spatial index.
+	*
+	* @param {GameEntity} entity - The game entity to update.
+	* @return {EntityManager} A reference to this entity manager.
+	*/
+	updateSpatialIndex( entity ) {
+
+		let currentIndex = this._indexMap.get( entity );
+
+		if ( currentIndex === undefined ) currentIndex = - 1;
+
+		currentIndex = this.spatialIndex.updateEntity( entity, currentIndex );
+		this._indexMap.set( entity, currentIndex );
 
 		return this;
 
